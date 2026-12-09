@@ -121,6 +121,17 @@ def analyze():
         return jsonify(error=str(exc)), 400
 
 
+FORMULA_PREFIX = re.compile(r'^[\s\x00-\x1f\x7f-\x9f\ufeff]*[=+@＝＋－＠-]')
+SIGNED_AMOUNT = re.compile(r'[+-]\$?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?', re.I)
+
+def spreadsheet_cell(value, field):
+    if not isinstance(value, str) or not FORMULA_PREFIX.match(value):
+        return value
+    if field == 'amount' and SIGNED_AMOUNT.fullmatch(value.strip()):
+        return value
+    return "'" + value
+
+
 @app.post('/api/export-categories')
 def export_categories():
     """Download one ZIP with a separate CSV for every expense category."""
@@ -149,9 +160,8 @@ def export_categories():
             writer = csv.writer(buffer)
             writer.writerow(['Date', 'Description', 'Amount', 'Transaction Type', 'Category'])
             for item in records:
-                writer.writerow([item.get('date', ''), item.get('description', ''),
-                                 item.get('amount', ''), item.get('type', ''),
-                                 item.get('category', '')])
+                writer.writerow(spreadsheet_cell(item.get(field, ''), field)
+                                for field in ('date', 'description', 'amount', 'type', 'category'))
             archive.writestr(filename, '\ufeff' + buffer.getvalue())
     output.seek(0)
     return send_file(output, mimetype='application/zip', as_attachment=True,

@@ -30,8 +30,19 @@ function csvRecords(rows) {
  records.push(['','Total expenses',money(expenseTotal(rows)),'','']);
  return records;
 }
+// Preserve signed USD amounts in the Amount column. Treat formula-like text in
+// statement fields as a literal, including after leading whitespace or controls.
+const formulaPrefix = /^[\s\u0000-\u001f\u007f-\u009f]*[=+@＝＋－＠-]/u;
+const signedAmount = /^[+-]\$?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?(?:e[+-]?\d+)?$/i;
+function csvCell(value, column) {
+ let text = String(value ?? '');
+ if (formulaPrefix.test(text) && !(column === 2 && signedAmount.test(text.trim()))) {
+  text = "'" + text;
+ }
+ return '"' + text.replace(/"/g, '""') + '"';
+}
 function toCsv(records){
- return '\uFEFF'+records.map(record=>record.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
+ return '\uFEFF'+records.map(record=>record.map(csvCell).join(',')).join('\r\n');
 }
 function saveBlob(blob,name){
  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
