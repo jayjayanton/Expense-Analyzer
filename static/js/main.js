@@ -41,7 +41,8 @@ const selectedTransactions = new Set();
 const categories = ['Education', 'Groceries', 'Dining', 'Food Delivery', 'Shopping', 'Travel', 'Gas', 'Transportation', 'Subscriptions', 'Health', 'Utilities', 'Entertainment', 'Other / Review'];
 const reductionTargets = { Dining: 0.25, 'Food Delivery': 0.30, Shopping: 0.20, Subscriptions: 0.25, Entertainment: 0.20, Travel: 0.10 };
 const $ = id => document.getElementById(id);
-const money = amount => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
+const currencyFormatter = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const money = amount => currencyFormatter.format(amount);
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 const preferenceKey = 'expense-analyzer-merchants-v1';
 
@@ -178,13 +179,13 @@ function render() {
         '<div class="tip"><b>' + reviewCount +
         ' purchases need category review.</b> Assign them below for more reliable recommendations.</div>');
 
-    renderTable();
+    renderTable(rows);
 }
 
-function filteredPurchases() {
+function filteredPurchases(purchaseRows = purchases()) {
     const search = $('search').value.toLowerCase();
     const filter = $('filter').value;
-    const rows=purchases().filter(row =>
+    const rows=purchaseRows.filter(row =>
         (!filter || row.category === filter) && row.description.toLowerCase().includes(search));
     const {key,direction}=sortState;
     rows.sort((a,b)=>{
@@ -205,8 +206,8 @@ function updateSelectionControls(rows = filteredPurchases()) {
     if ($('clearSelection')) { $('clearSelection').disabled = selectedTransactions.size === 0; $('clearSelection').hidden = selectedTransactions.size === 0; }
 }
 
-function renderTable() {
-    const rows = filteredPurchases();
+function renderTable(purchaseRows = purchases()) {
+    const rows = filteredPurchases(purchaseRows);
     $('transactionsHeading').textContent = $('filter').value ? 'Transactions — ' + $('filter').value : 'Transactions';
     $('transactionCount').textContent = 'Total: ' + rows.length;
     const visibleSum = rows.reduce((sum,row)=>sum+Number(row.expense || 0),0);
@@ -249,17 +250,20 @@ function renderTable() {
         select.addEventListener('change', () => {
             const transaction = transactions[Number(select.dataset.index)];
             transaction.category = select.value;
-            rememberMerchant(transaction);
+            rememberCategories([transaction]);
             render();
         });
     });
     updateSelectionControls(rows);
 }
 
-function rememberMerchant(transaction) {
+function rememberCategories(changed) {
+    if (!changed.length) return;
     try {
         const remembered = savedCategories();
-        remembered[merchantKey(transaction.description)] = transaction.category;
+        for (const transaction of changed) {
+            remembered[merchantKey(transaction.description)] = transaction.category;
+        }
         localStorage.setItem(preferenceKey, JSON.stringify(remembered));
     } catch { /* Storage unavailable; changes remain in current session. */ }
 }
@@ -283,13 +287,14 @@ $('bulkCategory').innerHTML = categories.map(category =>
 $('bulkApply').addEventListener('click', () => {
     if (!selectedTransactions.size) return;
     const category = $('bulkCategory').value;
+    const changed = [];
     for (const index of selectedTransactions) {
         const transaction = transactions[index];
-        if (transaction && transaction.type === 'Purchase') {
-            transaction.category = category;
-            rememberMerchant(transaction);
-        }
+        if (!transaction || transaction.type !== 'Purchase') continue;
+        transaction.category = category;
+        changed.push(transaction);
     }
+    rememberCategories(changed);
     selectedTransactions.clear();
     render();
 });
